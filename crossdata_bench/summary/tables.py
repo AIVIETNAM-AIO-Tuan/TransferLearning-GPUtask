@@ -39,6 +39,11 @@ def encoders(bo, locked=False):
     return [e for e in rows if any(k[0] == e for k in bo['cells'])]
 
 
+def unit_text(name):
+    '''Đơn vị cụm của bootstrap / hai nửa (chữ in): RSNA người NIH, CheXpert người, Shenzhen / JSRT ảnh.'''
+    return {'rsna': 'nguoi NIH', 'chexpert': 'nguoi'}.get(name, 'anh')
+
+
 def row_text(e):
     from vindr_bench.encoders import SPECS
     s = SPECS[e]
@@ -48,9 +53,12 @@ def row_text(e):
 def condition_text(bo):
     '''Điều kiện CHUNG của mọi hàng trong phần của một bộ (in ở đầu mỗi bảng).'''
     sp = config.dataset(bo['name'])
-    n, pos, n_cl = bo['n_test'], bo['so_duong_test'], bo['so_cum_test']
-    unit = 'nguoi NIH' if sp.unit == 'nguoi' else 'anh'
-    return (f"{sp.title} | test {n} anh, {pos} duong ({100 * pos / n:.1f} %), {n_cl} cum ({unit}) | giao thuc 89 Ver2 (ma + moi truong cua ta, G4): backbone "
+    n, n_cl = bo['n_test'], bo['so_cum_test']
+    per = bo.get('so_duong_nhan') or [bo['so_duong_test']]
+    unit = unit_text(bo['name'])
+    pos = (f'{per[0]} duong ({100 * per[0] / n:.1f} %)' if len(per) == 1 else
+           'duong theo nhan ' + ', '.join(f'{c} {k}' for c, k in zip(sp.label_names, per)) + f' (so cua luat = macro AP {len(per)} nhan)')
+    return (f"{sp.title} | test {n} anh, {pos}, {n_cl} cum ({unit}) | giao thuc 89 Ver2 (ma + moi truong cua ta, G4): backbone "
             f"DONG CUNG o anh + chuan hoa goc tung encoder, kho 518 dem vuong KHONG can bang histogram, 4 dau x 13 lr, lr chon theo AUROC val (lan cham cuoi "
             f"pha 1), 5 hat dau doc, pha 2 tren train + val, du doan test MOT lan, dau doc eval() khi cham | so chinh = TB 5 hat | AP = AP bac thang, AUPRC = "
             f"hinh thang | CI95 DANH NGHIA = bootstrap {bo['n_boot']} lan theo cum ({unit}, hat {config.BOOT_SEED}), chua hieu chinh nhieu phep so; hai nua "
@@ -212,3 +220,41 @@ def edge_flags(bo, log=print):
           if (e, h, 'luat') in bo['cells'] and bo['cells'][(e, h, 'luat')]['bien']]
     log('co "lr cua luat o bien luoi 13 lr" (luoi giu nhu 89, khong noi): ' + ('; '.join(fl) if fl else 'khong o nao'))
     return fl
+
+
+def cross_table(bo, fam, log=print, desc=None):
+    '''In họ so chéo đầu (PLAN_93 §14): ArrE Linear-4 − X ML-Decoder / GLoRI; desc = cùng khuôn với Linear-1 (MÔ TẢ, chỉ khoảng danh nghĩa). -> list dict (CSV).'''
+    hk, ht = heads()
+    sp = config.dataset(bo['name'])
+    ref = config.REFERENCE
+    rh = ht[fam['dau_ref']]
+    if fam['du']:
+        log(f"khoang DONG THOI max-T 95 % cua ho {fam['so_phep']} phep (rieng, khong chung voi ho 32 phep / ho B - ASG): q = {fam['q']:.2f} "
+            f"({fam['lan_rut_dung']} / {bo['n_boot']} lan rut dung)" + (' | MO TA: khong phan quyet' if fam['mo_ta'] else ''))
+    else:
+        log(f"HO CHUA DU ({fam['co']} / {fam['so_phep']} phep co du lieu) -> chi hieu DANH NGHIA, CHUA ap luat")
+    log(f"cach doc: hieu = {config.ROW_TITLES[ref]} {rh} - X <dau lon> (duong = B cao hon); 'B hon' = hieu >= +0,01 VA can duoi dong thoi > 0 VA duong o hai nua; "
+        f"'B KHONG KEM' = can duoi dong thoi > -{config.NI_MARGIN} (khong phai 'hon'); 'chua ket luan' = con lai; 'B kem' doi xung voi 'B hon'")
+    rows = []
+    xs = list(dict.fromkeys(r['doi_chung'] for r in fam['phep_so']))
+    lin1 = {(r['doi_chung'], r['dau']): r for r in (desc or {}).get('phep_so', [])}
+    for x in xs:
+        for r in [r for r in fam['phep_so'] if r['doi_chung'] == x]:
+            k = r['kem']
+            l1 = lin1.get((x, r['dau']))
+            log(f"    B {rh} - {config.ROW_TITLES[x]:<11} {ht[r['dau']]:<11} AP {d3(r['d'])} dong thoi {dci(r['ci_dong_thoi'])} | danh nghia {dci(r['ci_danh_nghia'])} | "
+                f"hai nua {d3(r['nua'][0])} / {d3(r['nua'][1])} -> {VERDICT_TEXT.get(r['ket_luan'], r['ket_luan'])} | AUPRC {d3(k['auprc_thang']['d'])} | AUROC "
+                f"{d3(k['auroc']['d'])}" + (f" || (mo ta) B {ht[desc['dau_ref']]} - X: {d3(l1['d'])} {dci(l1['ci_danh_nghia'])}" if l1 else ''))
+            rows.append(dict(bo=bo['name'], dieu_kien=condition_text(bo), phep_so=f"{ref}:{fam['dau_ref']} - {x}:{r['dau']}", dau_B=fam['dau_ref'], doi_chung=x,
+                             dau_X=r['dau'], tiep_xuc_B=config.EXPOSURE[bo['name']][ref], tiep_xuc_X=config.EXPOSURE[bo['name']][x], hieu_AP=r['d'],
+                             dong_thoi_thap=(r['ci_dong_thoi'] or [None])[0], dong_thoi_cao=(r['ci_dong_thoi'] or [None, None])[1],
+                             danh_nghia_thap=r['ci_danh_nghia'][0], danh_nghia_cao=r['ci_danh_nghia'][1], nua_0=r['nua'][0], nua_1=r['nua'][1], q=fam['q'],
+                             ket_luan=r['ket_luan'], mo_ta=fam['mo_ta'], hieu_AUPRC_hinh_thang=k['auprc_thang']['d'], hieu_AUROC=k['auroc']['d'],
+                             hieu_AP_Linear1_mo_ta=(l1['d'] if l1 else None), Linear1_danh_nghia_thap=(l1['ci_danh_nghia'][0] if l1 else None),
+                             Linear1_danh_nghia_cao=(l1['ci_danh_nghia'][1] if l1 else None), don_vi_bootstrap=sp.unit))
+    if fam['du'] and not fam['mo_ta']:
+        ok = [x for x, v in fam['theo_hang'].items() if v['khong_kem_ca_hai']]
+        cnt = {v: sum(1 for r in fam['phep_so'] if r['ket_luan'] == v) for v in ('hon', 'khong kem', 'chua ket luan', 'kem')}
+        log(f"TONG ({fam['so_phep']} phep): B hon {cnt['hon']} | B khong kem {cnt['khong kem']} | chua ket luan {cnt['chua ket luan']} | B kem {cnt['kem']} — "
+            f"B {rh} KHONG KEM ca hai dau lon cua: {[config.ROW_TITLES[x] for x in ok]} ({len(ok)} / {len(fam['theo_hang'])} hang)")
+    return rows

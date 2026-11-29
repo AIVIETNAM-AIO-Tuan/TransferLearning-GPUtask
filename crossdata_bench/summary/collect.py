@@ -97,16 +97,22 @@ def check_run(name, encoder, js, arr, bang):
     '''Cổng một lượt. -> {tên cổng: bool} (+ khoá '_info' mô tả ngắn).'''
     from vindr_bench.protocols.ours import config as C
     sp = config.dataset(name)
-    fp = config.FINGERPRINT[name]
+    fp = config.FINGERPRINT.get(name) or config.FINGERPRINT12[name]     # 0.7.0: CheXpert ghim 12 ký tự đầu (bản đủ ở JSON từng lượt: van_tay)
+    pin = lambda v, p: isinstance(v, str) and len(p) >= 12 and v.startswith(p)
     g = {}
     g['bo + encoder + Ver2 + kho kcb'] = (js.get('bo') == name and (js.get('encoder') or {}).get('name') == encoder and js.get('phien_ban_ver') == 'Ver2'
                                          and js.get('kho_anh') == config.STORE_KEY)
     g['luoi 13 lr + 5 hat + epoch'] = (list(map(float, js.get('luoi', []))) == list(C.LR_GRID) and js.get('so_seed') == N_SEEDS
                                       and js.get('epoch') == dict(pha1=sp.epochs, pha2=sp.epochs))
     g['so anh train / val / test'] = (js.get('n_train'), js.get('n_val'), js.get('n_test')) == tuple(sp.sizes)
-    g['md5 khoa test = ghim'] = js.get('md5_khoa_test') == fp['test'][0]
-    g['md5 nhan test + val = ghim'] = base.md5_labels(arr['y_test']) == fp['test'][1] and base.md5_labels(arr['y_val']) == fp['val'][1]
-    g['so duong test'] = int(np.asarray(arr['y_test']).sum()) == sp.positives[2]
+    g['md5 khoa test = ghim'] = pin(js.get('md5_khoa_test'), fp['test'][0])
+    g['md5 nhan test + val = ghim'] = pin(base.md5_labels(arr['y_test']), fp['test'][1]) and pin(base.md5_labels(arr['y_val']), fp['val'][1])
+    if name not in config.FINGERPRINT:                                  # 0.7.0: vân tay ba tách của lượt (JSON, đủ) = tiền tố ghim
+        vt = js.get('van_tay') or {}
+        g['van tay 3 tach cua luot = ghim (12 ky tu dau)'] = all(pin((vt.get(s) or {}).get('md5_khoa'), fp[s][0]) and pin((vt.get(s) or {}).get('md5_nhan'), fp[s][1])
+                                                               for s in config.SPLITS)
+    pos, yt = sp.positives[2], np.asarray(arr['y_test'])
+    g['so duong test'] = (int(yt.sum()) == pos) if isinstance(pos, int) else ([int(v) for v in yt.sum(0)] == [int(v) for v in pos])   # 0.7.0: nhiều nhãn
     g['cong cua luot (so buoc, du doan huu han)'] = bool((js.get('kiem') or {}).get('so_buoc_dung')) and bool((js.get('kiem') or {}).get('du_doan_huu_han'))
     g['vindr_bench = commit ghim'] = ((js.get('goi') or {}).get('vindr_bench') or {}).get('sha') == config.PACKAGES['vindr_bench']['sha']
     n_t, n_v, c = sp.sizes[2], sp.sizes[1], len(sp.label_names)

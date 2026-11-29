@@ -255,3 +255,62 @@ def lr_curves(bo, metric, note=None):
     lb += ['lr của luật (AUROC val)', 'lr theo AP val (khi khác)']
     FG._layout(fig, f'{_title(bo)}: {"AUROC" if metric == "auc" else "AP"} val (lần chấm cuối pha 1, hạt 0) theo lr — chỗ chọn lr', note, legend=(hd, lb))
     return fig
+
+
+def cross(bo, fam, note=None):
+    '''Họ so chéo đầu (PLAN_93 §14): hai ô (X ML-Decoder, X GLoRI), hàng = X; vạch = khoảng đồng thời 95 % (max-T riêng); hình dạng chấm = phán quyết (tròn đặc
+       = B hơn, vuông đặc = B không kém, tròn rỗng = chưa kết luận / mô tả, chữ X = B kém); đường 0, ±0,01 (ngưỡng hơn / biên không kém).'''
+    from matplotlib.lines import Line2D
+    FG = _fg()
+    plt = FG._plt()
+    _, ht = _heads()
+    items = {(r['doi_chung'], r['dau']): r for r in fam['phep_so']}
+    if not items:
+        return None
+    xh = list(dict.fromkeys(r['dau'] for r in fam['phep_so']))
+    rows = [x for x in order(bo) if x != config.REFERENCE and any(r['doi_chung'] == x for r in fam['phep_so'])]
+    decide = fam['du'] and not fam['mo_ta']
+    shape = {'hon': ('o', True), 'khong kem': ('s', True), 'kem': ('X', True)}
+    n = len(rows)
+    fig, axes = plt.subplots(1, len(xh), figsize=(3.1 * len(xh) + 1.6, 0.42 * n + 1.9), sharey=True, sharex=True, squeeze=False)
+    axes = axes[0]
+    for ax, h in zip(axes, xh):
+        for i in range(n - 1):
+            ax.axhline(i + 0.5, color=FG.GRID, linewidth=0.5, zorder=0)
+        ax.axvline(0.0, color=FG.MUTED, linewidth=0.9, zorder=1)
+        for s in (-config.NI_MARGIN, config.RULE_DELTA):
+            ax.axvline(s, color=FG.AXIS, linewidth=0.8, linestyle=(0, (3, 3)), zorder=1)
+        for i, x in enumerate(rows):
+            r = items.get((x, h))
+            if r is None:
+                continue
+            lo, hi = r['ci_dong_thoi'] or r['ci_danh_nghia']
+            ax.plot([lo, hi], [i, i], '-', color=FG.ONE_HUE, linewidth=2.0, solid_capstyle='round', zorder=2, gid='khoang')
+            m, filled = shape.get(r['ket_luan'], ('o', False)) if decide else ('o', False)
+            if filled:
+                ax.plot([r['d']], [i], linestyle='', marker=m, color=FG.ONE_HUE, markersize=6.2, markeredgecolor=FG.SURFACE, markeredgewidth=0.9, zorder=4,
+                        gid=r['ket_luan'].replace(' ', '_'))
+            else:
+                ax.plot([r['d']], [i], linestyle='', marker='o', markerfacecolor=FG.SURFACE, markeredgecolor=FG.ONE_HUE, markersize=5.4, markeredgewidth=1.4,
+                        zorder=4, gid='chua')
+        ax.set_title(f"X {ht[h]}", loc='left')
+        FG._clean(ax, 'x')
+        ax.set_yticks(range(n))
+        ax.set_yticklabels([config.ROW_TITLES[x] for x in rows])
+        ax.set_xlabel(f"{config.ROW_TITLES[config.REFERENCE]} {ht[fam['dau_ref']]} − X (AP bậc thang)")
+    axes[0].set_ylim(n - 0.5, -0.5)
+    bar = Line2D([], [], color=FG.ONE_HUE, linewidth=2.0)
+    hollow = Line2D([], [], linestyle='', marker='o', markerfacecolor=FG.SURFACE, markeredgecolor=FG.ONE_HUE, markersize=5.4, markeredgewidth=1.4)
+    mk = lambda m: Line2D([], [], linestyle='', marker=m, color=FG.ONE_HUE, markersize=6.2, markeredgecolor=FG.SURFACE, markeredgewidth=0.9)
+    if decide:
+        legend = ([mk('o'), mk('s'), hollow, mk('X'), bar], ['B hơn', 'B không kém (cận dưới > −0,01)', 'chưa kết luận', 'B kém',
+                                                            f'khoảng đồng thời 95 % (max-T riêng, q = {fam["q"]:.2f})'])
+        head = f"Họ so chéo đầu {fam['so_phep']} phép: {config.ROW_TITLES[config.REFERENCE]} {ht[fam['dau_ref']]} − đầu lớn của X, test {_title(bo)} — luật PLAN_93 §14"
+    elif fam['du']:
+        legend = ([hollow, bar], ['MÔ TẢ (điều khoản trần / bộ ngoài luật): không phán quyết', f'khoảng đồng thời 95 % (max-T riêng, q = {fam["q"]:.2f})'])
+        head = f"Họ so chéo đầu {fam['so_phep']} phép trên test {_title(bo)} — CHỈ MÔ TẢ"
+    else:
+        legend = ([hollow, bar], ['họ chưa đủ: chưa áp luật', 'CI95 danh nghĩa'])
+        head = f"So chéo đầu trên test {_title(bo)} — họ chưa đủ ({fam['co']} / {fam['so_phep']} phép)"
+    FG._layout(fig, head, note, legend=legend)
+    return fig

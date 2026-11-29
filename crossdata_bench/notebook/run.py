@@ -563,5 +563,5 @@ def sync(ctx, log=print):
     co = len(need) == 2 and set(need) <= on
     log(f"C8: dong_bo {'DU' if du else 'CHUA DU'} | 2 tep cua luot (JSON + du doan) tren Drive: {'CO' if co else 'THIEU / C6 CHUA XONG'} | bang C7: "
         f"{'CO' if bg and bg in on else 'THIEU (C7 loi / chua chay)'}"
-        + (' -> gui Claude output C2-C8; roi chay 93c (chep sang corntoun1505)' if du and co else ' | KHONG tat runtime; chay lai C8, roi bao Claude'))
+        + (' -> gui Claude output C2-C8; roi chay experiments/00_ghi_drive/sao_luu_tai_khoan_ben (corntoun1505)' if du and co else ' | KHONG tat runtime; chay lai C8, roi bao Claude'))
     return dict(dong_bo=du, du_tep=co, bang=bool(bg and bg in on))

@@ -20,7 +20,8 @@ from . import single as S
 
 METRICS = ('ap', 'auprc_thang', 'auroc')
 RULE_METRIC = 'ap'                         # số của luật ở RSNA / Shenzhen (PLAN_93 §5)
-VERDICT_TEXT = {'hon': 'B hon', 'kem': 'B kem', 'khong phan biet': 'khong phan biet', 'mo ta': 'MO TA (dieu khoan tran)'}
+VERDICT_TEXT = {'hon': 'B hon', 'kem': 'B kem', 'khong phan biet': 'khong phan biet', 'mo ta': 'MO TA (dieu khoan tran)', 'khong kem': 'B KHONG KEM',
+                'chua ket luan': 'chua ket luan'}
 
 
 def _check_margin():
@@ -135,3 +136,41 @@ def family(cells, ref, comparators, heads, descriptive=False, metric=RULE_METRIC
 def pairwise(a, b):
     '''Hiệu ghép cặp MÔ TẢ (giữa đầu đọc / nhánh theo AP − luật): ba số đo, CI danh nghĩa. -> {số đo: dict(d, ci)}.'''
     return {m: dict(d=v['d'], ci=v['ci']) for m in METRICS for v in [diff(a, b, m)]}
+
+
+def rule_cross(d, lo, hi, nua, margin=config.NI_MARGIN):
+    '''Luật từng phép của họ so chéo đầu (PLAN_93 §14): 'hon' / 'kem' = dạng §5 (vindr_bench compare.verdict); ngoài hai trường hợp đó 'khong kem' khi cận dưới
+       (đồng thời) > −margin, không thì 'chua ket luan' (= luật (a) "không tệ đi" của PLAN_89 §7.4, biên 0,01).'''
+    CP = _check_margin()
+    v = CP.verdict(d, lo, hi, nua, margin)
+    if v in ('hon', 'kem'):
+        return v
+    return 'khong kem' if lo > -margin else 'chua ket luan'
+
+
+def cross_family(cells, ref, ref_head, comparators, comp_heads, descriptive=False, metric=RULE_METRIC):
+    '''Họ so chéo đầu (PLAN_93 §14): ref ref_head − X h, mọi X ∈ comparators, h ∈ comp_heads (ô của luật), khoảng đồng thời max-T RIÊNG, luật rule_cross.
+       descriptive=True: khoảng vẫn tính, phán quyết = 'mo ta'. Họ chưa đủ -> chỉ hiệu danh nghĩa. -> dict(q, du, so_phep, co, mo_ta, dau_ref, phep_so, theo_hang,
+       lan_rut_dung).'''
+    CP = _check_margin()
+    need = [(x, h) for x in comparators for h in comp_heads]
+    a = cells.get((ref, ref_head, 'luat'))
+    have = [(x, h) for x, h in need if a is not None and (x, h, 'luat') in cells]
+    diffs = [diff(a, cells[(x, h, 'luat')], metric) for x, h in have]
+    flat = [(x, h) for (x, h), r in zip(have, diffs) if not (np.isfinite(r['se']) and r['se'] > 0)]
+    assert not flat, f'phep so cheo dau SUY BIEN (sai so chuan 0 / khong huu han): {flat} -> DUNG, bao Claude'
+    full = bool(have) and len(have) == len(need)
+    q, sim = CP.max_t(diffs, rules=[rule_cross] * len(diffs)) if full else (float('nan'), [None] * len(diffs))
+    rows = []
+    for (x, h), r, s in zip(have, diffs, sim):
+        lab = ('mo ta' if descriptive else s['ket_luan']) if s else f"chua ap luat (danh nghia: {rule_cross(r['d'], r['ci'][0], r['ci'][1], r['nua'])})"
+        side = {m: diff(a, cells[(x, h, 'luat')], m) for m in METRICS if m != metric}
+        rows.append(dict(dau_ref=ref_head, doi_chung=x, dau=h, d=r['d'], ci_danh_nghia=r['ci'], ci_dong_thoi=(s['ci_dong_thoi'] if s else None), nua=r['nua'],
+                         se=r['se'], ket_luan=lab, kem={m: dict(d=v['d'], ci_danh_nghia=v['ci']) for m, v in side.items()}))
+    by = {}
+    for r in rows:
+        by.setdefault(r['doi_chung'], {})[r['dau']] = r['ket_luan']
+    theo_hang = {x: dict(ket_luan=v, khong_kem_ca_hai=(full and not descriptive and len(v) == len(comp_heads)
+                                                        and all(k in ('hon', 'khong kem') for k in v.values()))) for x, v in by.items()}
+    return dict(q=(float(q) if full else None), du=full, so_phep=len(need), co=len(have), mo_ta=bool(descriptive), dau_ref=ref_head, phep_so=rows,
+                theo_hang=theo_hang, lan_rut_dung=(int(np.isfinite(np.stack([r['rut'] for r in diffs])).all(0).sum()) if diffs else 0))

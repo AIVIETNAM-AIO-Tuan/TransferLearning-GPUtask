@@ -93,6 +93,9 @@ FINGERPRINT = {
 # ghi ở đây phải BẮT ĐẦU bằng tiền tố (test: output 93j lượt 2, khoá sắp tăng = cách của kho) + số ảnh / số dương ghim ở DATASETS + md5 CSV ghim (meta kho).
 # Vân tay đủ của train / val: ghi sau khi 93k chạy (đo), trước bảng gộp 93t.
 FINGERPRINT_PREFIX = {'chexpert': {'test': '196ee1bc9cca'}}
+# 0.7.0 (cổng của 93t cho CheXpert): 12 ký tự đầu của (md5 khoá, md5 nhãn) từng tách — ĐO ở output của 93k_kho_chexpert (26/11; khoá sắp tăng = cách của kho);
+# bản đầy đủ nằm trong JSON từng lượt (van_tay). 93t so tiền tố này cho md5 khoá test / nhãn test + val / vân tay ba tách của từng lượt.
+FINGERPRINT12 = {'chexpert': {'train': ('9946705a64be', '7a5fbb5f4c74'), 'val': ('0fda940ec3cd', '11dc2c5e8ac4'), 'test': ('196ee1bc9cca', 'a84c7326cfe2')}}
 
 
 def dataset(name):
@@ -107,6 +110,10 @@ TABLE_ORDER = ('b', 'raddino', 'chexfound', 'chexworld', 'biomedclip', 'mrm', 'e
 # RUN_ORDER / TABLE_ORDER / họ 32 phép B − X / điều khoản trần của §5 -> họ phép so RIÊNG B − ASG (4 phép mỗi bộ, max-T riêng).
 EXTRA_ROWS = ('asg',)
 ALL_ROWS = TABLE_ORDER + EXTRA_ROWS
+# 0.7.0 (Tuấn 29/11, PLAN_93 §14 — đặt trước khoảng tin cậy): họ so chéo đầu ArrE CROSS_REF_HEAD − X đầu lớn (CROSS_X_HEADS), X = 9 hàng còn lại; luật hơn /
+# không kém (cận dưới đồng thời > −NI_MARGIN) / chưa kết luận / kém. CROSS_REF_HEAD_DESC (Linear-1): chỉ mô tả.
+CROSS_REF_HEAD, CROSS_REF_HEAD_DESC, CROSS_X_HEADS = 'lin4', 'lin1', ('mldec', 'glori')
+NI_MARGIN = 0.01                  # biên "không kém" = RULE_DELTA (dạng luật (a) của PLAN_89 §7.4)
 ROW_TITLES = {'b': 'B (của ta)', 'raddino': 'RAD-DINO', 'chexfound': 'CheXFound', 'chexworld': 'CheXWorld', 'biomedclip': 'BiomedCLIP', 'mrm': 'MRM',
               'evax': 'EVA-X', 'chexzero': 'CheXzero', 'pubmedclip': 'PubMedCLIP', 'asg': 'ASG'}
 # Số cụm của tập test (cổng của 93t): RSNA = người NIH (PLAN_88 §14.8, = bảng kho 93k); Shenzhen, JSRT = ảnh.
@@ -128,5 +135,6 @@ EXPOSURE = {
                  'chexworld': 'có, bỏ val / test (phụ lục B.1)', 'biomedclip': 'chưa xác minh', 'mrm': '0', 'evax': 'có (phần nào chưa kiểm)',
                  'chexzero': 'ảnh 0; checkpoint chọn theo val CheXpert (theo bài, chưa kiểm lại)', 'pubmedclip': 'chưa xác minh', 'asg': _ASG_EXPOSURE},
 }
-# Bảng VinDr của 89 (chỉ ĐỌC, để đặt cạnh thứ hạng; Ver2, kho đệm vuông không cân bằng = cùng giao thức + cùng kiểu kho): stage4_nb89/r89t_tong_hop
-VINDR_SUMMARY = dict(folder=('stage4_nb89', 'r89t_tong_hop'), pattern=r'tong_hop_89_\d{8}_\d{6}\.json', cell='v2|kcb|{enc}|{head}|luat', panel='p21')
+# Bảng VinDr của 89 (chỉ ĐỌC, để đặt cạnh thứ hạng; Ver2, kho đệm vuông không cân bằng = cùng giao thức + cùng kiểu kho): stage4_nb89/r89t_tong_hop.
+# 0.7.0: panel 'p28' = AP bậc thang macro 28 nhãn (Tuấn 15/11 + 27/11: VinDr dùng 28 nhãn ở MỌI chỗ; 0.2.0–0.6.0 đọc 'p21').
+VINDR_SUMMARY = dict(folder=('stage4_nb89', 'r89t_tong_hop'), pattern=r'tong_hop_89_\d{8}_\d{6}\.json', cell='v2|kcb|{enc}|{head}|luat', panel='p28')

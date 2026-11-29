@@ -65,5 +65,9 @@ bảng, kho, cách chấm không đổi.
 phép B − X / điều khoản trần của §5 không đổi); notebook/run C2 nhận hàng thêm; C5 (= 0.5.3): các lần chạy so sánh dưới heads_math (attention SDPA MATH ở đầu
 đọc, backbone giữ kernel của lượt thật) -> A, B trùng TỪNG BIT thì chạy tiếp phải trùng TỪNG BIT; A, B vẫn lệch -> thêm hai lần chạy liền, luật dự phòng của
 ô C5c (gần một lần chạy liền cùng lr chọn hơn cặp chạy liền xa nhất); 93t: ASG vào bảng + hình, họ RIÊNG B − ASG (4 phép mỗi bộ, max-T riêng). Vòng học (C6),
-lưu giữa giai đoạn, kho, cách chấm của 9 hàng không đổi."""
-__version__ = '0.6.0'
+lưu giữa giai đoạn, kho, cách chấm của 9 hàng không đổi.
+0.7.0 (29/11, Tuấn "được, dựng đi"): 93t thêm phần JSRT (mô tả) + CheXpert (macro AP 5 nhãn, bootstrap theo người; cổng vân tay = 12 ký tự đầu ghim
+config.FINGERPRINT12 + vân tay đủ trong JSON từng lượt; số dương test theo nhãn) + họ SO CHÉO ĐẦU (PLAN_93 §14: ArrE Linear-4 − X ML-Decoder / GLoRI,
+max-T riêng, hơn / không kém / chưa kết luận / kém; Linear-1 mô tả) cho mọi bộ; ô đặt cạnh đọc VinDr AP 28 nhãn (89t panel p28; Tuấn: VinDr 28 nhãn ở
+mọi chỗ); C8 của notebook lượt nhắc công cụ sao lưu cả cây. Vòng học, kho, họ 32 phép / họ B − ASG không đổi."""
+__version__ = '0.7.0'
