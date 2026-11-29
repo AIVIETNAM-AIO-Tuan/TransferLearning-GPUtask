@@ -6,7 +6,8 @@ Chỉ CHẤM LẠI dự đoán test đã lưu của 89 (+ 86f) và 92 — không
 
     stats28      AP / AUROC từng nhãn theo TỪNG lần rút bootstrap (véc-tơ hoá; = metrics.ap_weighted / auroc_weighted) + gộp theo cách B / D
     remap        ô có khuôn compare.make_cell với panel p21 mang số 28 nhãn -> gọi lại nguyên các họ phép so của 89t / 92
-    notebook     bench (94a: 89 + 86f) · it_nhan (94b: 92b / 92e / 92g)
+    groups       (0.3.0) 22 nhãn cục bộ / 6 nhãn toàn cục của VinDr-CXR (cách chia của bộ dữ liệu) + AP theo nhóm từng lần rút (docs/PLAN_94D_NHOM_NHAN_VINDR.md)
+    notebook     bench (94a: 89 + 86f) · it_nhan (94b: 92b / 92e / 92g) · recompute (94c) · nhom (94d: cục bộ / toàn cục)
 
 KHÔNG chứa ID Drive, email, mã ảnh."""
-__version__ = '0.2.0'         # 0.2.0 (27/11, Tuan 'tinh lai di'): 94c tinh lai du doan 92 o float32; 94b doc ban do
+__version__ = '0.3.0'         # 0.3.0 (29/11, Tuan 'duoc dung di'): 94d nhan cuc bo / toan cuc; stats28.many nhan fn. 0.2.0 (27/11): 94c float32; 94b doc ban do

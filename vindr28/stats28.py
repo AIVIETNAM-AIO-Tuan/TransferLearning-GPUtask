@@ -197,23 +197,30 @@ def _job(a):
     return set_stats28(*a)
 
 
-def many(jobs, workers=1, log=None, on_progress=None):
+def _call(fn, a):
+    return fn(*a)
+
+
+def many(jobs, workers=1, log=None, on_progress=None, fn=None, label='28 nhan'):
     '''jobs = [(preds, target, cols)] -> [set_stats28] (đúng thứ tự). workers > 1: tiến trình con 'spawn' (như compare.many_stats). on_progress(i, st) gọi
-       sau mỗi bộ xong (cổng / bộ nhớ đệm / resume ở bên gọi). log: tiến độ ~10 % một lần + thời gian còn lại ước.'''
+       sau mỗi bộ xong (cổng / bộ nhớ đệm / resume ở bên gọi). log: tiến độ ~10 % một lần + thời gian còn lại ước.
+       fn (0.3.0): hàm CẤP MODULE nhận *job thay set_stats28 (vd groups.group_stats của 94d); tiến trình con nhận hàm qua pickle theo tên.'''
+    import functools
     n, out, t0 = len(jobs), [None] * len(jobs), time.time()
     step = max(1, n // 10)
+    job = _job if fn is None else functools.partial(_call, fn)
 
     def tick(done):
         if log is not None and (done % step == 0 or done == n):
             el = time.time() - t0
-            log(f'  28 nhan: {done}/{n} bo | {el / 60:.1f} phut | con ~{el / done * (n - done) / 60:.1f} phut')
+            log(f'  {label}: {done}/{n} bo | {el / 60:.1f} phut | con ~{el / done * (n - done) / 60:.1f} phut')
 
     if workers > 1 and n > 1:
         import multiprocessing as mp
         from concurrent.futures import ProcessPoolExecutor, as_completed
         try:
             with ProcessPoolExecutor(max_workers=workers, mp_context=mp.get_context('spawn')) as ex:
-                fut = {ex.submit(_job, j): i for i, j in enumerate(jobs)}
+                fut = {ex.submit(job, j): i for i, j in enumerate(jobs)}
                 for k, f in enumerate(as_completed(fut), 1):
                     i = fut[f]
                     out[i] = f.result()
@@ -226,7 +233,7 @@ def many(jobs, workers=1, log=None, on_progress=None):
                 log(f'  ! tien trinh con loi ({type(e).__name__}: {str(e)[:120]}) -> chay lan luot')
             out, t0 = [None] * n, time.time()
     for i, j in enumerate(jobs):
-        out[i] = _job(j)
+        out[i] = job(j)
         if on_progress is not None:
             on_progress(i, out[i])
         tick(i + 1)
