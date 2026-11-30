@@ -69,5 +69,8 @@ lưu giữa giai đoạn, kho, cách chấm của 9 hàng không đổi.
 0.7.0 (29/11, Tuấn "được, dựng đi"): 93t thêm phần JSRT (mô tả) + CheXpert (macro AP 5 nhãn, bootstrap theo người; cổng vân tay = 12 ký tự đầu ghim
 config.FINGERPRINT12 + vân tay đủ trong JSON từng lượt; số dương test theo nhãn) + họ SO CHÉO ĐẦU (PLAN_93 §14: ArrE Linear-4 − X ML-Decoder / GLoRI,
 max-T riêng, hơn / không kém / chưa kết luận / kém; Linear-1 mô tả) cho mọi bộ; ô đặt cạnh đọc VinDr AP 28 nhãn (89t panel p28; Tuấn: VinDr 28 nhãn ở
-mọi chỗ); C8 của notebook lượt nhắc công cụ sao lưu cả cây. Vòng học, kho, họ 32 phép / họ B − ASG không đổi."""
-__version__ = '0.7.0'
+mọi chỗ); C8 của notebook lượt nhắc công cụ sao lưu cả cây. Vòng học, kho, họ 32 phép / họ B − ASG không đổi.
+0.8.0 (30/11, Tuan: "may cai khac cung can p value"): notebook 93p — p-value cua ba ho phep so cua 93t (32 phep ArrE - X, ho rieng ArrE - ASG, ho so
+cheo dau) tren AP + AUROC: evaluation/pvalue.py (p danh nghia + p hieu chinh max-T, cung cong thuc vindr28.pvalue) + notebook/pvalue.py (C3 / C4 = ham
+cua 93t; cong: khoang dong thoi dung lai = ho cua 93t); config.PVALUE_TAG. Moi ham cua 0.1.0-0.7.0 khong doi."""
+__version__ = '0.8.0'

@@ -105,6 +105,7 @@ def dataset(name):
 
 # ---- bảng gộp 93t (0.2.0) ----
 SUMMARY_TAG = 'r93t_tong_hop'
+PVALUE_TAG = 'r93p_pvalue'        # 0.8.0 (Tuấn 30/11): notebook 93p — p-value của các họ phép so của 93t (C3 / C4 = hàm của 93t)
 TABLE_ORDER = ('b', 'raddino', 'chexfound', 'chexworld', 'biomedclip', 'mrm', 'evax', 'chexzero', 'pubmedclip')     # = vindr_bench.encoders.spec.ORDER
 # 0.6.0 (Tuấn 27/11, PLAN_93 §13): hàng THÊM ngoài 9 hàng đã khoá = vindr_bench.encoders.spec.EXTRA_ROWS ('asg'): có notebook lượt + bảng + hình, KHÔNG vào
 # RUN_ORDER / TABLE_ORDER / họ 32 phép B − X / điều khoản trần của §5 -> họ phép so RIÊNG B − ASG (4 phép mỗi bộ, max-T riêng).
