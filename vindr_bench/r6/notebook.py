@@ -50,9 +50,9 @@ def setup(ns, log=print):
     return dict(drive=drive, work_dir=work_dir, log=log, t0=time.time())
 
 
-def _fetch_vindr_train_csvs(drive, work_dir, log=print, download_fn=None):
-    '''Tải `SHA256SUMS.txt`, `annotations_train.csv`, `image_labels_train.csv` từ `MIMIC_CXR/VinDr` qua Drive API và xác thực SHA256.
-       TUYỆT ĐỐI KHÔNG tải `annotations_test.csv` hay `image_labels_test.csv` ở Bước 2A.'''
+def _fetch_vindr_train_csvs(drive, work_dir, log=print, download_fn=None, names=(C.TRAIN_ANNOT_CSV, C.TRAIN_LABELS_CSV)):
+    '''Tải `SHA256SUMS.txt` + các CSV `names` (mặc định: `annotations_train.csv`, `image_labels_train.csv`) từ `MIMIC_CXR/VinDr` qua Drive API và
+       xác thực SHA256. Bước 2A và lượt học 2B dùng mặc định (KHÔNG tải hộp test); chỉ lượt chấm 2B (`89r6b_danh_gia`) truyền hai CSV test.'''
     dl = download_fn or CS.download_bytes
     root = drive['_duong'](C.VD_ROOT_PATH)
     assert root, f"khong thay {'/'.join(C.VD_ROOT_PATH)} qua API -> DUNG"
@@ -71,7 +71,7 @@ def _fetch_vindr_train_csvs(drive, work_dir, log=print, download_fn=None):
     ann_items = {x['name']: x for x in drive['_liet_ke'](ann_fid) if x['mimeType'] != CS.FOLDER_MIME}
 
     out_paths = {}
-    for fname in (C.TRAIN_ANNOT_CSV, C.TRAIN_LABELS_CSV):
+    for fname in names:
         assert fname in ann_items, f'thieu {fname} trong MIMIC_CXR/VinDr/annotations -> DUNG'
         it = ann_items[fname]
         b = dl(dict(id=it['id'], md5=it.get('md5Checksum'), size=it.get('size')))

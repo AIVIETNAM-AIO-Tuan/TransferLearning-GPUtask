@@ -479,3 +479,120 @@ def bootstrap_ap(image_ids, gt_by_img, pred_by_img_map, singletons_by_img=None,
         ci95=ci_models,
         pair_ci95=ci_pairs,
     )
+
+
+# ---- 0.14.0 (Bước 2B): decode + NMS "lười" cho đầu dò (val mỗi epoch, test) — CÙNG kết quả với decode_and_nms, nhanh hơn nhiều ----
+
+def _iou_one_to_many(box, boxes):
+    '''IoU của MỘT hộp với [N, 4] hộp — cùng thứ tự phép tính với fusion.pairwise_iou_matrix (một hàng) để kết quả trùng từng bit.'''
+    ix1 = np.maximum(box[0], boxes[:, 0])
+    iy1 = np.maximum(box[1], boxes[:, 1])
+    ix2 = np.minimum(box[2], boxes[:, 2])
+    iy2 = np.minimum(box[3], boxes[:, 3])
+    iw = np.maximum(0.0, ix2 - ix1)
+    ih = np.maximum(0.0, iy2 - iy1)
+    inter = iw * ih
+    area_a = np.maximum(0.0, box[2] - box[0]) * np.maximum(0.0, box[3] - box[1])
+    area_b = np.maximum(0.0, boxes[:, 2] - boxes[:, 0]) * np.maximum(0.0, boxes[:, 3] - boxes[:, 1])
+    union = area_a + area_b - inter
+    return np.where(union > 0.0, inter / np.maximum(union, 1e-12), 0.0)
+
+
+def decode_and_nms_fast(cand_mask, scores_or_logits, reg_pred, W, H, scores_are_probs=False,
+                        nms_iou=C.NMS_IOU, max_dets=C.MAX_DETS_PER_IMAGE, patch=C.PATCH, grid=C.GRID):
+    '''= decode_and_nms (giải mã, clip vào trường ảnh thật, sắp (-score, cell_id), NMS tham lam IoU > 0,50, giữ tối đa 100) nhưng NMS "lười":
+       chỉ tính IoU của hộp vừa giữ với các hộp sau nó và DỪNG khi đủ `max_dets` hộp. NMS tham lam giữ hộp theo thứ tự nên 100 hộp đầu giữ được
+       không phụ thuộc phần sau -> boxes / scores / cell_ids trùng từng bit với decode_and_nms (bộ kiểm so trên dữ liệu ngẫu nhiên + hoà điểm).
+       Hai bộ đếm chẩn đoán n_suppressed_nms / n_dropped_topk KHÔNG tính (-1); oracle (b) của 2A vẫn dùng decode_and_nms.'''
+    cand = np.asarray(cand_mask, dtype=bool).reshape(int(grid), int(grid))
+    raw_s = np.asarray(scores_or_logits, dtype='float64').reshape(int(grid), int(grid))
+    reg = np.asarray(reg_pred, dtype='float64').reshape(int(grid), int(grid), 4)
+    vf = GEO.valid_frame_518(W, H)
+    empty = dict(boxes=np.zeros((0, 4), dtype='float64'), scores=np.zeros(0, dtype='float64'), cell_ids=np.zeros(0, dtype='int64'),
+                 n_candidates=0, n_after_clip=0, n_suppressed_nms=-1, n_dropped_topk=-1)
+    ys, xs = np.nonzero(cand)
+    if ys.size == 0:
+        return empty
+    cell_ids = (ys * int(grid) + xs).astype('int64')
+    s_vec = raw_s[ys, xs]
+    if scores_are_probs:
+        keep_pos = s_vec > 0.0
+        ys, xs, cell_ids, s_vec = ys[keep_pos], xs[keep_pos], cell_ids[keep_pos], s_vec[keep_pos]
+    else:
+        s_vec = np.where(s_vec >= 0.0, 1.0 / (1.0 + np.exp(-s_vec)), np.exp(s_vec) / (1.0 + np.exp(s_vec)))
+    n_cand_active = int(s_vec.size)
+    if n_cand_active == 0:
+        return empty
+    r_sub = reg[ys, xs]
+    cx = 7.0 + float(patch) * xs.astype('float64')
+    cy = 7.0 + float(patch) * ys.astype('float64')
+    px = cx + float(patch) * r_sub[:, 0]
+    py = cy + float(patch) * r_sub[:, 1]
+    pw = float(patch) * np.exp(np.clip(r_sub[:, 2], -10.0, 6.0))
+    ph = float(patch) * np.exp(np.clip(r_sub[:, 3], -10.0, 6.0))
+    x1 = np.clip(px - 0.5 * pw, vf[0], vf[2])
+    y1 = np.clip(py - 0.5 * ph, vf[1], vf[3])
+    x2 = np.clip(px + 0.5 * pw, vf[0], vf[2])
+    y2 = np.clip(py + 0.5 * ph, vf[1], vf[3])
+    valid_area = (x2 > x1) & (y2 > y1)
+    boxes = np.stack([x1[valid_area], y1[valid_area], x2[valid_area], y2[valid_area]], axis=-1)
+    scores = s_vec[valid_area]
+    cids = cell_ids[valid_area]
+    n_after_clip = int(boxes.shape[0])
+    if n_after_clip == 0:
+        return dict(empty, n_candidates=n_cand_active)
+    order = np.lexsort((cids, -scores))
+    boxes, scores, cids = boxes[order], scores[order], cids[order]
+
+    alive = np.ones(n_after_clip, dtype=bool)
+    kept = []
+    thr = float(nms_iou)
+    cap = None if max_dets is None else int(max_dets)
+    for idx in range(n_after_clip):
+        if not alive[idx]:
+            continue
+        kept.append(idx)
+        if cap is not None and len(kept) >= cap:
+            break
+        if idx + 1 < n_after_clip:
+            alive[(idx + 1):] &= ~(_iou_one_to_many(boxes[idx], boxes[(idx + 1):]) > thr)
+    kept_idx = np.asarray(kept, dtype='int64')
+    return dict(boxes=boxes[kept_idx], scores=scores[kept_idx], cell_ids=cids[kept_idx], n_candidates=n_cand_active,
+                n_after_clip=n_after_clip, n_suppressed_nms=-1, n_dropped_topk=-1)
+
+
+# ---- 0.14.0 (Bước 2B): đóng gói dự đoán theo CHỈ SỐ ảnh (không mã ảnh) — dùng chung cho lượt encoder (G4) và lượt chấm (CPU) ----
+
+def pack_predictions(preds_by_run, ids):
+    '''{run_key: {iid: pred}} -> dict mảng cho np.savez: <run>__counts [n] int32, __boxes [M, 4] f64, __scores [M] f64, __cell_ids [M] int16.'''
+    arrs = {}
+    for rk, preds in preds_by_run.items():
+        counts = np.zeros(len(ids), dtype='int32')
+        bx, sc, ci = [], [], []
+        for k, iid in enumerate(ids):
+            p = preds[iid]
+            counts[k] = int(len(p['scores']))
+            bx.append(np.asarray(p['boxes'], dtype='float64').reshape(-1, 4))
+            sc.append(np.asarray(p['scores'], dtype='float64').reshape(-1))
+            ci.append(np.asarray(p['cell_ids'], dtype='int16').reshape(-1))
+        arrs[f'{rk}__counts'] = counts
+        arrs[f'{rk}__boxes'] = np.concatenate(bx) if bx else np.zeros((0, 4))
+        arrs[f'{rk}__scores'] = np.concatenate(sc) if sc else np.zeros(0)
+        arrs[f'{rk}__cell_ids'] = np.concatenate(ci) if ci else np.zeros(0, dtype='int16')
+    return arrs
+
+
+def unpack_predictions(arrs, ids):
+    '''Ngược của pack_predictions -> {run_key: {iid: dict(boxes, scores, cell_ids)}}; kiểm tổng số = độ dài mảng.'''
+    keys = sorted({k.split('__')[0] for k in arrs.keys()})
+    out = {}
+    for rk in keys:
+        counts = np.asarray(arrs[f'{rk}__counts'])
+        assert counts.shape == (len(ids),), f'{rk}: so anh {counts.shape} != {len(ids)} -> DUNG'
+        bx, sc, ci = (np.asarray(arrs[f'{rk}__{s}']) for s in ('boxes', 'scores', 'cell_ids'))
+        assert int(counts.sum()) == len(sc) == len(bx) == len(ci), f'{rk}: mang du doan lech do dai -> DUNG'
+        ends = np.cumsum(counts)
+        starts = ends - counts
+        out[rk] = {iid: dict(boxes=bx[s:e].astype('float64'), scores=sc[s:e].astype('float64'), cell_ids=ci[s:e].astype('int64'))
+                   for iid, s, e in zip(ids, starts, ends)}
+    return out
