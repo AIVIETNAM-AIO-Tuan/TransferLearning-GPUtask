@@ -16,6 +16,9 @@ Câu hỏi: backbone học CÓ luồng vùng (hàng (3) = B.4 v2) có cho đặc
                    họ "hơn + không kém" (3) − (1b) với δ đã duyệt); giao thức = config.py
     encoders/vt_s43.py  (0.3.0) ba hàng s43 = lớp bọc s42 của vindr_bench (đăng ký tạm, tệp s43) + cổng seed 43
     notebook/      (0.3.0) extract_s43.py (ô của 92f, G4) · probe_s43.py (ô của 92g, CPU)
+    encoders/them.py  (0.4.0, PLAN_92 §16) hai hàng thêm (2) s43 + ArrE s43 = lớp bọc s42 của vindr_bench (tệp s43) + cổng thêm; vt_s43 nhận bảng hàng
+    config_them.py (0.4.0) hằng của bước đó: CHỈ lưu dự đoán test float32 (khoá = 94c), không chấm; cổng tái lập so với 94c s42
+    notebook/      (0.4.0) extract_them.py (ô của 92h, G4) · predict_them.py (ô của 92i, CPU)
 
 Gói phụ thuộc gói `vindr_bench` (module 89) ở commit ghim — lớp bọc, kho ảnh, cổng, hàm chấm KHÔNG chép lại. Không chứa ID Drive, không dữ liệu."""
-__version__ = '0.3.0'
+__version__ = '0.4.0'
