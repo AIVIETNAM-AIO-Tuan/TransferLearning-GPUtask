@@ -12,5 +12,16 @@ decoder, bộ chấm và khoá 2A / 2B gọi lại `vindr_bench.r6` ở commit g
     session       điều phối một lượt G4 (khoá -> đặc trưng fit / val -> 9 lượt đầu -> val -> tệp bàn giao)
     notebook      reader (ô của 95a_doc_<encoder>, G4) · diagnostic (ô của 95a_chan_doan, CPU)
 
+0.2.0 — Bước 3B / 3C (thích nghi encoder vt_b4v2, §4 – §5; phần 3A giữ nguyên):
+    config        thêm hằng số 3B / 3C: bốn hàng D / A / B / C, λ, lịch 6 epoch, gate, lô báo nguồn, số tham số mở, quy ước hiện thực (ADAPT_CONVENTIONS)
+    model         lớp bọc vt_b4v2 mở block 8–11 + LayerNorm cuối + luồng vùng; ghi ngược theo hàng (tắt / thường / có gate); đầu gate, P0, đầu ảnh
+    train         vòng thích nghi (epoch 1 đông cứng, 2–6 mở), loss ảnh + P0 + gate, theo dõi val, báo loss / gradient từng nguồn, trạng thái resume
+    evaluation    đo encoder export: H0 / H2 mới trên đặc trưng đông cứng; cổng đầu đo độc lập P0; thống kê gate / norm ghi; 5 chế độ gate; so ghép cặp
+    adapt_session điều phối một lượt G4 (khoá -> bộ chuyển + cổng -> chạy thử -> xuất phát -> thích nghi -> export -> đo -> chẩn đoán -> tệp)
+    adapt_scoring so ghép cặp CPU trên val: C − B (chính), B − A, B − D (bổ sung), bảng §3.1 mọi lượt
+    protocol      thêm khoá 3B / 3C (dẫn chiếu hash khoá 2B) + cổng giữa các lượt
+    notebook      adapt (ô của 95b_thich_nghi_<hàng>_s<seed>, G4) · adapt_eval (ô của 95b_danh_gia, CPU)
+
 KHÔNG chứa ID Drive, email, mã ảnh."""
-__version__ = '0.1.0'         # 0.1.0 (02/12, Tuan 'Theo ke hoach Phase3 tiep tuc thuc hien va do cai tien'): Buoc 3A — chan doan dau ra 89r6b + dau H0 / H1 / H2
+__version__ = '0.2.0'         # 0.2.0 (03/12, Tuan 'trien khai thuc hien cac phase 3B va 3C'): Buoc 3B / 3C — thich nghi D / A / B / C + do encoder export
+# 0.1.0 (02/12, Tuan 'Theo ke hoach Phase3 tiep tuc thuc hien va do cai tien'): Buoc 3A — chan doan dau ra 89r6b + dau H0 / H1 / H2

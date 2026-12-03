@@ -88,6 +88,119 @@ def verify_reader_lock(lock, probe_lock=None):
     return lock['lock_sha256']
 
 
+# ================================================================================================================================================
+# Bước 3B / 3C — khoá theo hàng x seed thích nghi (§9.1). Phần CHUNG (đặc tả + mã + khoá 2B) băm riêng: mọi hàng / seed của cùng nhóm phải trùng.
+# ================================================================================================================================================
+
+def source_block():
+    '''Checkpoint nguồn chung của mọi hàng (§4.1): registry 89 (tên tệp + md5 ghim) + run / epoch + hệ số ghi / trần của checkpoint.'''
+    from vindr_bench.encoders import SPECS
+    from vindr_bench.encoders import vt as VT
+    sp = SPECS[C.SOURCE_ENCODER]
+    assert VT.ROWS[C.SOURCE_ENCODER]['run'] == C.SOURCE_RUN and VT.EPOCH == C.SOURCE_EPOCH, (VT.ROWS[C.SOURCE_ENCODER], VT.EPOCH)
+    return dict(encoder=sp.name, run=C.SOURCE_RUN, epoch=C.SOURCE_EPOCH, weights='EMA', drive_dir=sp.drive_dir,
+                files=[[sp.drive_file, sp.file_md5]] + [[f, m] for f, m, _ in sp.extra_files], write_gain=VT.EXPECT_GHI['g'], write_cap_rho=VT.EXPECT_GHI['rho'],
+                region_layers=list(C.UNFROZEN_BLOCKS))
+
+
+def adapt_spec_block():
+    '''Quy ước 3B / 3C chung mọi hàng (không chứa mã / phiên bản).'''
+    return dict(
+        schema_version=C.SCHEMA_VERSION, step=C.STEP_ADAPT,
+        question=('3B: supervision vi tri (loss patch + gate) tren patch export co di vao dac trung dong cung khong (B - D); dung ghi nguoc trong pipeline thich '
+                  'nghi (B - A). 3C: gate bang chung phan bo cap nhat theo vi tri co loi hon ghi thuong cung supervision (C - B, phep so chinh)'),
+        source=source_block(),
+        arms={a: dict(step=C.ARM_STEP[a], name=C.ARM_NAME[a], write_mode=C.WRITE_MODE[a], lambda_patch=C.LAMBDAS[a][0], lambda_gate=C.LAMBDAS[a][1],
+                      text=C.ARM_TEXT[a]) for a in C.ARMS},
+        schedule=dict(epochs=C.ADAPT_EPOCHS, frozen_epochs=list(C.FROZEN_EPOCHS), unfrozen=dict(blocks=list(C.UNFROZEN_BLOCKS), layernorm=True, region_stream=True),
+                      lr_encoder=C.LR_ENCODER, lr_heads=C.LR_HEADS, weight_decay=C.ADAPT_WEIGHT_DECAY, betas=list(C.ADAPT_BETAS), eps=C.ADAPT_EPS,
+                      batch=C.ADAPT_BATCH, clip_norm=C.CLIP_NORM, ramp_epochs=list(C.RAMP_EPOCHS), u_infer=C.U_INFER, export_epoch=C.EXPORT_EPOCH,
+                      augment=False, encoder_mode='eval (dropout / drop-path tat)', expected_trainable=dict(C.EXPECTED_TRAINABLE)),
+        gate=dict(formula='logit[p] = dot(W_h LN(h_pre[p]), e) / sqrt(64) + b; g = sigmoid(logit); chung 4 tang 8-11', dim=C.GATE_DIM,
+                  gamma='gamma_p(t) = 1 - u(t) + u(t) g_p (chi hang C); patch residual x gamma TRUOC tran; CLS giu truoc tran; tran rho tren toan residual moi',
+                  thresholds_descriptive=list(C.GATE_THRESHOLDS), modes=list(C.GATE_MODES)),
+        heads=dict(p0='Linear(768,5) tren patch export (dau phu luc thich nghi, luu rieng)', image='Linear(768,1) tren CLS export'),
+        measurement=dict(heads=list(C.MEASURE_HEADS), seeds=list(C.HEAD_SEEDS), recipe=dict(C2.PROBE_RECIPE_2B, annotation_recipe=C.RECIPE),
+                         epochs=C.EPOCHS, average_epochs=list(C.AVERAGE_EPOCHS), primary='H0 moi (AP50 val, ignore singleton bat)',
+                         feature='get_intermediate_layers(x, 1, return_class_token=False)[0] cua encoder export (u = 1), autocast bf16 tren CUDA, luu float16'),
+        split=dict(fit=C2.SPLIT_COUNTS['fit'], val=C2.SPLIT_COUNTS['val'], test_used=False, val_role='phat trien (khong chon gi); test chua dung o pilot 3B / 3C'),
+        comparison=dict(main='H0(C) - H0(B)', supplementary=['H0(B) - H0(A)', 'H0(B) - H0(D)', 'cung cac hieu duoi H2'], secondary='P0(C) - P0(B)',
+                        start_points='A0 (tat ghi nguoc) / B0 (95a_doc_vt_b4v2) truoc thich nghi',
+                        bootstrap=dict(unit='image_id', n_boot=C.N_BOOT, seed=C.BOOT_SEED, ci='phan vi 2,5 / 97,5', same_draws='moi hang x seed x dau')),
+        seeds=dict(adapt=list(C.ADAPT_SEEDS), pilot=C.PILOT_SEED, init_seed='100 x seed thich nghi + phan (gate 1, P0 2, dau anh 3)'),
+        conventions=dict(C.ADAPT_CONVENTIONS),
+    )
+
+
+def make_adapt_lock(probe_lock, arm, seed):
+    '''Khoá một lượt thích nghi: phần chung (đặc tả + mã + khoá 2B, common_sha256) + hàng + seed.'''
+    assert arm in C.ARMS and int(seed) in C.ADAPT_SEEDS, (arm, seed)
+    lock_2b = P2.verify_probe_lock(probe_lock)
+    common = dict(adapt_spec_block(), package_version=__version__, code_sha256=code_sha256(), r6_code_sha256=AUD.r6_code_sha256(),
+                  parent_lock=dict(sha256=lock_2b, schema_version=probe_lock['schema_version'], package_version=probe_lock.get('package_version'),
+                                   code_sha256=probe_lock.get('code_sha256'), parent_2a_sha256=probe_lock['parent_lock']['sha256']),
+                  split_fingerprints=probe_lock['split_fingerprints'])
+    payload = dict(common, common_sha256=AUD.canonical_sha256(common), arm=arm, seed=int(seed))
+    payload['lock_sha256'] = AUD.canonical_sha256(payload)
+    return payload
+
+
+def verify_adapt_lock(lock, probe_lock=None):
+    if AUD.canonical_sha256(_payload(lock)) != lock.get('lock_sha256'):
+        raise LockError('khoa 3B/3C: noi dung KHONG khop lock_sha256 -> DUNG')
+    common = {k: v for k, v in lock.items() if k not in ('lock_sha256', 'common_sha256', 'arm', 'seed')}
+    if AUD.canonical_sha256(common) != lock.get('common_sha256'):
+        raise LockError('khoa 3B/3C: phan chung KHONG khop common_sha256 -> DUNG')
+    if AUD.canonical_sha256({k: lock.get(k) for k in adapt_spec_block()}) != AUD.canonical_sha256(adapt_spec_block()):
+        raise LockError('khoa 3B/3C: quy uoc KHAC cau hinh cua goi hien tai -> DUNG')
+    if lock.get('arm') not in C.ARMS or int(lock.get('seed', -1)) not in C.ADAPT_SEEDS:
+        raise LockError(f"khoa 3B/3C: hang {lock.get('arm')} / seed {lock.get('seed')} ngoai dac ta -> DUNG")
+    if probe_lock is not None and lock['parent_lock']['sha256'] != P2.verify_probe_lock(probe_lock):
+        raise LockError('khoa 3B/3C dan chieu khoa 2B KHAC -> DUNG')
+    return lock['lock_sha256']
+
+
+def verify_adapt_runs(runs):
+    '''runs = {(hàng, seed): dict(lock, manifest)}. Cổng trước khi so: cùng phần chung (common_sha256), khoá từng lượt hợp lệ + khớp manifest,
+       đủ 6 epoch + export epoch 6, phép đo đủ H0 / H2 x 3 seed đầu hữu hạn (TB epoch 6–10), vân tay khởi tạo TRÙNG giữa các hàng cùng seed (§9.1),
+       khởi tạo / thứ tự lô đầu đo trùng giữa mọi lượt. -> tóm tắt.'''
+    if not runs:
+        raise LockError('khong co luot thich nghi nao -> DUNG')
+    commons = {r['lock'].get('common_sha256') for r in runs.values()}
+    if len(commons) != 1:
+        raise LockError(f'cac luot thich nghi dung {len(commons)} phan chung KHAC nhau (dac ta / ma / khoa 2B) -> DUNG')
+    fp_by_seed, init_ref, order_ref = {}, {}, {}
+    for (arm, seed), r in sorted(runs.items()):
+        lock, man = r['lock'], r['manifest']
+        sha = verify_adapt_lock(lock)
+        if (lock['arm'], int(lock['seed'])) != (arm, int(seed)) or man.get('lock_sha256') != sha or (man.get('arm'), man.get('seed')) != (arm, int(seed)):
+            raise LockError(f'{arm} s{seed}: khoa / manifest lech hang, seed hoac lock_sha256 -> DUNG')
+        if int(man.get('epoch_done', -1)) != C.ADAPT_EPOCHS or int((man.get('export') or {}).get('epoch', -1)) != C.EXPORT_EPOCH:
+            raise LockError(f"{arm} s{seed}: {man.get('epoch_done')} epoch / export epoch {(man.get('export') or {}).get('epoch')} != {C.ADAPT_EPOCHS} -> DUNG")
+        want = {f'sau-{C.run_key(h, s)}' for h in C.MEASURE_HEADS for s in C.HEAD_SEEDS}
+        got = set((man.get('measurement') or {}).get('runs') or {})
+        if not want <= got:
+            raise LockError(f'{arm} s{seed}: thieu luot do {sorted(want - got)} -> DUNG')
+        for k, m in man['measurement']['runs'].items():
+            if not m.get('finite') or list(m.get('avg_epochs') or []) != list(C.AVERAGE_EPOCHS):
+                raise LockError(f'{arm} s{seed}/{k}: luot do khong huu han / dau TB {m.get("avg_epochs")} -> DUNG')
+            hk = (m['head'], int(m['seed']))
+            for ref, key in ((init_ref, 'init_sha256'), (order_ref, 'order_sha256')):
+                if ref.setdefault(hk, m[key]) != m[key]:
+                    raise LockError(f'{arm} s{seed}/{k}: {key} khac luot khac o {hk} -> DUNG')
+        fp = man.get('init_fingerprints') or {}
+        ref = fp_by_seed.setdefault(int(seed), fp)
+        if fp != ref or not fp:
+            raise LockError(f'{arm} s{seed}: van tay khoi tao (backbone / luong / gate / P0 / dau anh) KHAC hang khac cung seed -> DUNG (§9.1)')
+        pc = man.get('param_counts') or {}
+        exp = dict(C.EXPECTED_TRAINABLE)
+        if any(int(pc.get(k, -1)) != v for k, v in exp.items()):
+            raise LockError(f'{arm} s{seed}: so tham so {pc} != {exp} -> DUNG')
+    return dict(common_sha256=next(iter(commons)), runs=sorted(f'{a}_s{s}' for a, s in runs), init_fingerprints={str(k): v for k, v in fp_by_seed.items()},
+                head_init_sha256={f'{h}_s{s}': v for (h, s), v in sorted(init_ref.items())},
+                head_order_sha256={f'{h}_s{s}': v for (h, s), v in sorted(order_ref.items())})
+
+
 def verify_reader_runs(manifests, lock):
     '''manifests = {encoder: reader_manifest}. -> tóm tắt; lệch -> LockError.'''
     lock_sha = verify_reader_lock(lock)
